@@ -53,9 +53,12 @@ export default function EditQuotePage({ params }: { params: Promise<{ id: string
       }
 
       // Load products with their line items
+      // The joined actuator/handwheel rows let loadForEdit restore the
+      // Type → Series → Model → Standard/Special picks; only the model id is
+      // stored on the product, and Calculate Price needs all four.
       const { data: products } = await supabase
         .from('quote_products')
-        .select('*')
+        .select('*, actuator_model:actuator_models(type, series, model, standard_special), handwheel_model:handwheel_prices(type, series, model, standard_special)')
         .eq('quote_id', id)
         .order('sort_order');
 

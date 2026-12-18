@@ -225,6 +225,57 @@ describe('defaults', () => {
     });
     expect(useQuoteStore.getState().products[0].price_stale).toBe(false);
   });
+
+  it('loadForEdit restores all actuator and handwheel picks from the joined model rows', () => {
+    // Only the model id is stored on quote_products. Without the joined rows,
+    // type/series/model/standard_special came back empty, and Calculate Price
+    // refused with "Actuator is selected but not fully configured".
+    useQuoteStore.getState().loadForEdit({
+      quote: {
+        id: 'q1', customer_id: 'c1', quote_number: 'UV-1', pricing_mode: 'standard',
+        pricing_type: 'ex-works', validity_days: 30, delivery_text: '4 weeks',
+        payment_advance_pct: 30, payment_approval_pct: 0, payment_despatch_pct: 70,
+        warranty_shipment_months: 18, warranty_installation_months: 12,
+      },
+      products: [{
+        id: 'p1', quantity: 1, series_id: 's1', size: '2"', rating: '150#',
+        end_connect_type: 'Flanged', bonnet_type: 'Plain', trim_type: 'Metal to Metal',
+        has_actuator: true, actuator_model_id: 'act-1',
+        actuator_model: { type: 'Pneumatic', series: 'PA', model: 'PA-200', standard_special: 'standard' },
+        has_handwheel: true, handwheel_model_id: 'hw-1',
+        handwheel_model: { type: 'Side Mounted', series: 'HW', model: 'HW-10', standard_special: 'special' },
+        unit_price_inr: 15240, line_total_inr: 15240,
+      }],
+    });
+    const p = useQuoteStore.getState().products[0];
+    expect(p).toMatchObject({
+      actuator_type: 'Pneumatic', actuator_series: 'PA', actuator_model_name: 'PA-200',
+      actuator_standard_special: 'standard', actuator_model_id: 'act-1',
+      handwheel_type: 'Side Mounted', handwheel_series: 'HW', handwheel_model_name: 'HW-10',
+      handwheel_standard_special: 'special', handwheel_model_id: 'hw-1',
+    });
+    // Restoring saved picks is not an edit, so the saved price stays valid.
+    expect(p.price_stale).toBe(false);
+  });
+
+  it('loadForEdit leaves actuator picks empty when the product has no actuator', () => {
+    useQuoteStore.getState().loadForEdit({
+      quote: {
+        id: 'q1', customer_id: 'c1', quote_number: 'UV-1', pricing_mode: 'standard',
+        pricing_type: 'ex-works', validity_days: 30, delivery_text: '4 weeks',
+        payment_advance_pct: 30, payment_approval_pct: 0, payment_despatch_pct: 70,
+        warranty_shipment_months: 18, warranty_installation_months: 12,
+      },
+      products: [{
+        id: 'p1', quantity: 1, series_id: 's1', size: '2"', rating: '150#',
+        end_connect_type: 'Flanged', bonnet_type: 'Plain', trim_type: 'Metal to Metal',
+        actuator_model: null, handwheel_model: null,
+      }],
+    });
+    const p = useQuoteStore.getState().products[0];
+    expect(p.actuator_type).toBe('');
+    expect(p.handwheel_model_name).toBe('');
+  });
 });
 
 describe('consumeEditFlowEntry (new-quote mount reset guard)', () => {
