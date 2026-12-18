@@ -317,7 +317,7 @@ function PageNumber() {
   );
 }
 
-/* ── T&C footer (red, with URL) ── */
+/* ── T&C footer (red company name; no website line) ── */
 function FooterTC() {
   return (
     <View style={s.tcFooter} fixed>
@@ -326,7 +326,6 @@ function FooterTC() {
         <Text> SF No : 100/2B, Valukkuparai, P.O., Marichettipathy Road,</Text>
       </Text>
       <Text style={{ fontSize: 8 }}>Nachipalayam, Madukkarai Taluk, Coimbatore – 641032, Tamil Nadu, India, Ph No. +91-422-2901322</Text>
-      <Text style={{ fontSize: 8, color: c.red }}>www.unicorn-valves.com</Text>
     </View>
   );
 }
