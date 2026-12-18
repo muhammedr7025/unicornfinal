@@ -5,6 +5,7 @@ import { convertToUSD } from '@/lib/pricingEngine';
 import { formatDeliveryText, finalTotalLabel } from '@/lib/quoteHelpers';
 import path from 'path';
 import fs from 'fs';
+import { PDF_LOGO_SIZE } from './logoSize';
 
 // ============================================================
 // Unicorn Valves — Complete Quote PDF
@@ -85,7 +86,7 @@ const s = StyleSheet.create({
   },
 
   /* ── Cover letter: simple top-right logo, no header bar ── */
-  clLogo: { position: 'absolute', top: 30, right: 40, width: 110, height: 48 },
+  clLogo: { position: 'absolute', top: 30, right: 40, ...PDF_LOGO_SIZE },
   clLocation: { fontSize: 10, marginTop: 60 },
   clDate: { fontSize: 10, marginBottom: 30 },
   clCustomerLine: { fontSize: 10, marginBottom: 1 },
@@ -127,7 +128,7 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   summaryHeaderTitle: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: 700 },
-  summaryHeaderLogo: { width: 70, height: 32 },
+  summaryHeaderLogo: { ...PDF_LOGO_SIZE },
 
   /* ── Summary page content ── */
   metaGrid: { marginBottom: 12 },
@@ -251,7 +252,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   tcHeaderTitle: { flex: 1, fontSize: 13, fontWeight: 700 },
-  tcHeaderLogo: { width: 70, height: 32 },
+  tcHeaderLogo: { ...PDF_LOGO_SIZE },
 
   tcFooter: {
     position: 'absolute',

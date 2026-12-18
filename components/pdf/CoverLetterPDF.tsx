@@ -3,6 +3,7 @@ import {
 } from '@react-pdf/renderer';
 import path from 'path';
 import fs from 'fs';
+import { PDF_LOGO_SIZE } from './logoSize';
 
 // ============================================================
 // Unicorn Valves — Cover Letter + Terms & Conditions PDF
@@ -62,7 +63,7 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: 700, color: colors.black },
-  headerLogo: { width: 80, height: 36 },
+  headerLogo: { ...PDF_LOGO_SIZE },
 
   /* Footer — fixed on all pages, bordered box */
   footer: {
