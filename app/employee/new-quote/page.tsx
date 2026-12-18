@@ -834,9 +834,11 @@ export default function NewQuotePage() {
         {store.currentStep < STEPS.length - 1 ? (
           <Button onClick={() => {
             if (!validateStep(store.currentStep)) return;
-            // Leaving Line Items & Pricing: confirm the commission and dollar
-            // rate first, since both are baked into every price already shown.
-            if (store.currentStep === 2) {
+            // Leaving Line Items & Pricing: a dealer quote confirms its agent
+            // commission (and dollar rate, if international) first, since
+            // both are baked into every price already shown. Direct customers
+            // have no commission, so they go straight to the next step.
+            if (store.currentStep === 2 && isDealer) {
               setConfirmPricingOpen(true);
               return;
             }
