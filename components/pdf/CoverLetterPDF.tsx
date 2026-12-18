@@ -3,6 +3,7 @@ import {
 } from '@react-pdf/renderer';
 import path from 'path';
 import fs from 'fs';
+import { PDF_LOGO_SIZE } from './logoSize';
 
 // ============================================================
 // Unicorn Valves — Cover Letter + Terms & Conditions PDF
@@ -62,7 +63,7 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: 700, color: colors.black },
-  headerLogo: { width: 80, height: 36 },
+  headerLogo: { ...PDF_LOGO_SIZE },
 
   /* Footer — fixed on all pages, bordered box */
   footer: {
@@ -121,21 +122,9 @@ const s = StyleSheet.create({
     left: 50,
     right: 50,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
   },
-  tcPageNum: { fontSize: 8, color: colors.black },
   tcRevision: { fontSize: 7, color: colors.gray },
-
-  /* Page number for pages without the T&C revision row (cover letter) */
-  pageNumOnly: {
-    position: 'absolute',
-    bottom: 78,
-    left: 50,
-    right: 50,
-    textAlign: 'center',
-    fontSize: 8,
-    color: colors.gray,
-  },
 });
 
 /* ── Shared footer ── */
@@ -146,19 +135,6 @@ function Footer() {
       <Text style={s.footerLine}>SF No : 100/2B, Valukkuparai P.O., Marichettipathy Road, Nachipalayam,</Text>
       <Text style={s.footerLine}>Madukkarai Taluk, Coimbatore – 641032, Tamil Nadu, India, Ph No. +91-422-2901322</Text>
     </View>
-  );
-}
-
-/* ── Live page number ──
-   Rendered per page by @react-pdf so it reflects the real position in the
-   document, including when a page's content overflows onto another sheet. */
-function PageNumber() {
-  return (
-    <Text
-      style={s.pageNumOnly}
-      fixed
-      render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
-    />
   );
 }
 
@@ -284,7 +260,6 @@ export function CoverLetterPDF({ quote, customer, creator, company }: CoverLette
         </Text>
         {creator.phone && <Text style={s.clSignPhone}>Mobile No. : {creator.phone}</Text>}
 
-        <PageNumber />
         <Footer />
       </Page>
 
@@ -351,9 +326,8 @@ export function CoverLetterPDF({ quote, customer, creator, company }: CoverLette
           </Text>
         </View>
 
-        {/* Page number row */}
+        {/* Form revision row */}
         <View style={s.tcPageRow}>
-          <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
           <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
         </View>
         <Footer />
@@ -418,7 +392,6 @@ export function CoverLetterPDF({ quote, customer, creator, company }: CoverLette
         </View>
 
         <View style={s.tcPageRow}>
-          <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
           <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
         </View>
         <Footer />
@@ -477,7 +450,6 @@ export function CoverLetterPDF({ quote, customer, creator, company }: CoverLette
         </View>
 
         <View style={s.tcPageRow}>
-          <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
           <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
         </View>
         <Footer />
@@ -535,7 +507,6 @@ export function CoverLetterPDF({ quote, customer, creator, company }: CoverLette
         </View>
 
         <View style={s.tcPageRow}>
-          <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
           <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
         </View>
         <Footer />

@@ -3,6 +3,7 @@ import {
 } from '@react-pdf/renderer';
 import path from 'path';
 import fs from 'fs';
+import { PDF_LOGO_SIZE } from './logoSize';
 
 const LOGO_DATA: string = (() => {
   try {
@@ -51,7 +52,7 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   brandHeaderTitle: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: 700, color: '#000000' },
-  brandHeaderLogo: { width: 80, height: 36 },
+  brandHeaderLogo: { ...PDF_LOGO_SIZE },
   // Quote meta header
   header: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
   logo: { fontSize: 16, fontWeight: 700, color: colors.navy },

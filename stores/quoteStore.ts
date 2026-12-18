@@ -43,6 +43,13 @@ export interface QuoteEditInput {
   exchange_rate_snapshot?: Numeric | null;
 }
 
+export interface BoughtOutModelPick {
+  type: string;
+  series: string;
+  model: string;
+  standard_special: string;
+}
+
 export interface QuoteProductEditInput {
   id: string;
   tag_number?: string | null;
@@ -66,6 +73,12 @@ export interface QuoteProductEditInput {
   actuator_model_id?: string | null;
   has_handwheel?: boolean | null;
   handwheel_model_id?: string | null;
+  // Joined from actuator_models / handwheel_prices by the edit page. The
+  // product row only stores the model id; these restore the other three
+  // picks (type, series, standard/special) and the model name the wizard's
+  // dropdowns and Calculate Price check require.
+  actuator_model?: BoughtOutModelPick | null;
+  handwheel_model?: BoughtOutModelPick | null;
   discount_pct?: Numeric | null;
   mfg_profit_pct?: Numeric | null;
   bo_profit_pct?: Numeric | null;
@@ -471,17 +484,17 @@ export const useQuoteStore = create<QuoteState>((set, get) => ({
       seal_ring_type: p.seal_ring_type ?? '',
       has_pilot_plug: p.has_pilot_plug ?? false,
       has_actuator: p.has_actuator ?? false,
-      actuator_type: '',
-      actuator_series: '',
+      actuator_type: p.actuator_model?.type ?? '',
+      actuator_series: p.actuator_model?.series ?? '',
       actuator_model_id: p.actuator_model_id ?? '',
-      actuator_model_name: '',
-      actuator_standard_special: '',
+      actuator_model_name: p.actuator_model?.model ?? '',
+      actuator_standard_special: p.actuator_model?.standard_special ?? '',
       has_handwheel: p.has_handwheel ?? false,
-      handwheel_type: '',
-      handwheel_series: '',
+      handwheel_type: p.handwheel_model?.type ?? '',
+      handwheel_series: p.handwheel_model?.series ?? '',
       handwheel_model_id: p.handwheel_model_id ?? '',
-      handwheel_model_name: '',
-      handwheel_standard_special: '',
+      handwheel_model_name: p.handwheel_model?.model ?? '',
+      handwheel_standard_special: p.handwheel_model?.standard_special ?? '',
       discount_pct: Number(p.discount_pct ?? 0),
       body_cost: Number(p.body_cost ?? 0),
       bonnet_cost: Number(p.bonnet_cost ?? 0),

@@ -5,6 +5,7 @@ import { convertToUSD } from '@/lib/pricingEngine';
 import { formatDeliveryText, finalTotalLabel } from '@/lib/quoteHelpers';
 import path from 'path';
 import fs from 'fs';
+import { PDF_LOGO_SIZE } from './logoSize';
 
 // ============================================================
 // Unicorn Valves — Complete Quote PDF
@@ -85,7 +86,7 @@ const s = StyleSheet.create({
   },
 
   /* ── Cover letter: simple top-right logo, no header bar ── */
-  clLogo: { position: 'absolute', top: 30, right: 40, width: 110, height: 48 },
+  clLogo: { position: 'absolute', top: 30, right: 40, ...PDF_LOGO_SIZE },
   clLocation: { fontSize: 10, marginTop: 60 },
   clDate: { fontSize: 10, marginBottom: 30 },
   clCustomerLine: { fontSize: 10, marginBottom: 1 },
@@ -113,18 +114,6 @@ const s = StyleSheet.create({
   footerBasicName: { fontSize: 8, fontWeight: 700, color: c.black },
   footerBasicLine: { fontSize: 7.5, color: c.black, lineHeight: 1.35 },
 
-  /* Page number for the cover / summary pages — sits below the address block
-     so adding it cannot push the footer up into the page content. */
-  pageNumBottom: {
-    position: 'absolute',
-    bottom: 11,
-    left: 40,
-    right: 40,
-    textAlign: 'center',
-    fontSize: 7.5,
-    color: c.gray,
-  },
-
   /* ── Branded summary header ── */
   summaryHeader: {
     position: 'absolute',
@@ -139,7 +128,7 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   summaryHeaderTitle: { flex: 1, textAlign: 'center', fontSize: 13, fontWeight: 700 },
-  summaryHeaderLogo: { width: 70, height: 32 },
+  summaryHeaderLogo: { ...PDF_LOGO_SIZE },
 
   /* ── Summary page content ── */
   metaGrid: { marginBottom: 12 },
@@ -263,7 +252,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   tcHeaderTitle: { flex: 1, fontSize: 13, fontWeight: 700 },
-  tcHeaderLogo: { width: 70, height: 32 },
+  tcHeaderLogo: { ...PDF_LOGO_SIZE },
 
   tcFooter: {
     position: 'absolute',
@@ -278,9 +267,8 @@ const s = StyleSheet.create({
     left: 50,
     right: 50,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
   },
-  tcPageNum: { fontSize: 8, color: c.black },
   tcRevision: { fontSize: 7.5, color: c.black },
 
   tcSectionHead: { fontSize: 10, fontWeight: 700, textDecoration: 'underline', marginBottom: 6, marginTop: 4 },
@@ -304,20 +292,7 @@ function FooterBasic() {
   );
 }
 
-/* ── Live page number ──
-   Rendered per page by @react-pdf so it always reflects the real position in
-   the document. Hardcoding it broke as soon as the item table overflowed. */
-function PageNumber() {
-  return (
-    <Text
-      style={s.pageNumBottom}
-      fixed
-      render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`}
-    />
-  );
-}
-
-/* ── T&C footer (red, with URL) ── */
+/* ── T&C footer (red company name; no website line) ── */
 function FooterTC() {
   return (
     <View style={s.tcFooter} fixed>
@@ -326,7 +301,6 @@ function FooterTC() {
         <Text> SF No : 100/2B, Valukkuparai, P.O., Marichettipathy Road,</Text>
       </Text>
       <Text style={{ fontSize: 8 }}>Nachipalayam, Madukkarai Taluk, Coimbatore – 641032, Tamil Nadu, India, Ph No. +91-422-2901322</Text>
-      <Text style={{ fontSize: 8, color: c.red }}>www.unicorn-valves.com</Text>
     </View>
   );
 }
@@ -519,7 +493,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
           {creator.email && <Text style={s.clSigText}>Email: {creator.email}</Text>}
 
           <FooterBasic />
-          <PageNumber />
         </Page>
       </>)}
 
@@ -694,7 +667,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
         {signaturePart}
 
         <FooterBasic />
-        <PageNumber />
       </Page>
 
       {/* ════════════ PAGES 3-6 — T&C (only in complete mode) ════════════ */}
@@ -752,7 +724,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
           </View>
 
           <View style={s.tcPageRow} fixed>
-            <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
             <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
           </View>
           <FooterTC />
@@ -812,7 +783,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
           </View>
 
           <View style={s.tcPageRow} fixed>
-            <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
             <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
           </View>
           <FooterTC />
@@ -856,7 +826,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
           </View>
 
           <View style={s.tcPageRow} fixed>
-            <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
             <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
           </View>
           <FooterTC />
@@ -908,7 +877,6 @@ export function CompleteQuotePDF({ quote, mode = 'complete', customer, products,
           </View>
 
           <View style={s.tcPageRow} fixed>
-            <Text style={s.tcPageNum} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
             <Text style={s.tcRevision}>FR/MK/05, REV No: 1, Rev.Date: 15/05/2017</Text>
           </View>
           <FooterTC />
