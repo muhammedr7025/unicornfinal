@@ -50,8 +50,12 @@ export default function AdminQuoteDetailPage({ params }: { params: Promise<{ id:
 
   async function updateStatus(newStatus: string) {
     setUpdatingStatus(true);
-    const { error } = await supabase.from('quotes').update({ status: newStatus }).eq('id', id);
-    if (error) toast.error('Failed to update status');
+    // .select() returns the rows actually changed. When row-level security
+    // filters the row out, Supabase reports no error and changes nothing,
+    // so an empty result has to be treated as a failure too.
+    const { data, error } = await supabase.from('quotes').update({ status: newStatus }).eq('id', id).select('id');
+    if (error) toast.error(`Failed to update status: ${error.message}`);
+    else if (!data || data.length === 0) toast.error('Status was not changed — the database refused the update (check the quotes update policy, migration 010).');
     else { toast.success(`Status updated to ${newStatus}`); load(); }
     setUpdatingStatus(false);
   }
