@@ -120,15 +120,30 @@ export function emphasis(kind: ValueKind): { labelFill: string; valueFill: strin
   return { labelFill: XL.labelFill, valueFill: null, bold: false, size: 10.5, edge: thin() };
 }
 
-/** Two-column "Label | Value" row: tinted bold label, value beside it.
- *  Numbers are right-aligned and shown with `numFmt`; text wraps. */
+/** How many lines `text` needs in a cell `width` column-units wide.
+ *  Excel only auto-sizes a row from its unmerged cells, so rows whose text
+ *  sits in a merged cell need their height worked out here. The estimate
+ *  leans towards too many lines rather than too few: an extra blank line
+ *  is harmless, clipped text is not. */
+function linesNeeded(text: string, width: number, size: number, bold: boolean): number {
+  const charsPerLine = Math.max(1, Math.floor(width * (10.5 / size) * (bold ? 0.93 : 1) * 1.05));
+  return text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / charsPerLine)), 0);
+}
+
+/** "Label | Value" row: tinted bold label in column A, value beside it.
+ *  Numbers are right-aligned and shown with `numFmt`; text wraps.
+ *  `valueSpan` stretches the value across that many columns (merged), which
+ *  lets these rows share a sheet with a wider table: a right-aligned amount
+ *  then lines up under the table's last column. The value itself always
+ *  stays in column B. */
 export function addLabelValue(
   ws: Worksheet,
   label: string,
   value: string | number | null,
-  opts: { kind?: ValueKind; numFmt?: string } = {},
+  opts: { kind?: ValueKind; numFmt?: string; valueSpan?: number } = {},
 ): Row {
   const e = emphasis(opts.kind ?? 'normal');
+  const span = opts.valueSpan ?? 1;
   const row = ws.addRow([label, value === '' ? null : value]);
   const border: Partial<Borders> = { top: e.edge, bottom: e.edge, left: thin(), right: thin() };
 
@@ -138,17 +153,31 @@ export function addLabelValue(
   l.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
   l.border = border;
 
-  const v = row.getCell(2);
-  if (e.valueFill) v.fill = fill(e.valueFill);
-  v.font = font({ bold: e.bold, size: e.size });
-  v.border = border;
-  if (typeof value === 'number') {
-    v.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
-    if (opts.numFmt) v.numFmt = opts.numFmt;
-  } else {
-    v.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
+  for (let c = 2; c <= 1 + span; c++) {
+    const v = row.getCell(c);
+    if (e.valueFill) v.fill = fill(e.valueFill);
+    v.font = font({ bold: e.bold, size: e.size });
+    v.border = border;
+    if (typeof value === 'number') {
+      v.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+      if (opts.numFmt) v.numFmt = opts.numFmt;
+    } else {
+      v.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true, indent: 1 };
+    }
   }
-  if (opts.kind === 'grand') row.height = 24;
+  if (span > 1) ws.mergeCells(row.number, 2, row.number, 1 + span);
+
+  // Row height: tall enough for whichever of the label or value wraps most.
+  const widthOf = (from: number, to: number) => {
+    let w = 0;
+    for (let c = from; c <= to; c++) w += ws.getColumn(c).width ?? 9;
+    return w;
+  };
+  const labelLines = linesNeeded(label, widthOf(1, 1), e.size, true);
+  const valueLines = typeof value === 'string' ? linesNeeded(value, widthOf(2, 1 + span), e.size, e.bold) : 1;
+  const lines = Math.max(labelLines, valueLines);
+  const minHeight = opts.kind === 'grand' ? 24 : 0;
+  if (lines > 1 || minHeight > 0) row.height = Math.max(minHeight, Math.ceil(lines * e.size * 1.35 + 5));
   return row;
 }
 

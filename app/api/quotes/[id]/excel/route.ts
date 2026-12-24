@@ -154,48 +154,94 @@ export async function GET(
     const spacer = (ws: ExcelJS.Worksheet) => { ws.addRow([]).height = 8; };
 
     // ── Sheet 1: Quote Summary ──
-    // Three label/value tables under a title bar: quote details, commercial
-    // terms, and the price summary ending in the highlighted final total.
+    // Label/value tables under a title bar — quote details, commercial terms
+    // — then the item price table and the price summary, ending in the
+    // highlighted final total.
+    //
+    // The sheet is five columns wide to fit the item table (item, description,
+    // qty, unit price, line total). Label/value rows keep their label in A and
+    // value in B, with the value stretched across B–E, so every amount in the
+    // price summary lines up under the item table's LINE TOTAL column.
+    const SUM_SPAN = 5;
     const sum = wb.addWorksheet('Quote Summary', sheetOptions({ tab: XL.navy }));
-    sum.columns = [{ width: 46 }, { width: 56 }];
-    const money = { numFmt: MONEY_FMT };
+    sum.columns = [{ width: 40 }, { width: 42 }, { width: 8 }, { width: 18 }, { width: 18 }];
+    const text = { valueSpan: SUM_SPAN - 1 };
+    const money = { ...text, numFmt: MONEY_FMT };
 
-    addTitle(sum, 'QUOTE SUMMARY', 2);
-    addSubtitle(sum, `${quote.quote_number}  ·  ${customerLabel}`, 2);
+    addTitle(sum, 'QUOTE SUMMARY', SUM_SPAN);
+    addSubtitle(sum, `${quote.quote_number}  ·  ${customerLabel}`, SUM_SPAN);
     spacer(sum);
 
-    addSection(sum, ['QUOTE DETAILS'], 2);
-    addLabelValue(sum, 'Quote Number', quote.quote_number);
-    addLabelValue(sum, 'Date', new Date(quote.created_at).toLocaleDateString('en-IN'));
-    addLabelValue(sum, 'Customer', customerLabel);
-    addLabelValue(sum, 'Country', customer.country);
+    addSection(sum, ['QUOTE DETAILS'], SUM_SPAN);
+    addLabelValue(sum, 'Quote Number', quote.quote_number, text);
+    addLabelValue(sum, 'Date', new Date(quote.created_at).toLocaleDateString('en-IN'), text);
+    addLabelValue(sum, 'Customer', customerLabel, text);
+    addLabelValue(sum, 'Country', customer.country, text);
     addLabelValue(sum, 'Currency', isIntl
       ? (showUSD ? 'USD ($)' : 'USD ($) — exchange rate not recorded on this quote, amounts shown in INR')
-      : 'INR (₹)');
-    addLabelValue(sum, 'Project', quote.project_name ?? '');
-    addLabelValue(sum, 'Enquiry Ref', quote.enquiry_id ?? '');
-    addLabelValue(sum, 'Pricing Mode', quote.pricing_mode ?? '');
-    addLabelValue(sum, 'Pricing Type', pricingTypeLabel(pricingType));
-    if (isDealer) addLabelValue(sum, 'Agent Commission', `${agentCommissionPct}%`);
+      : 'INR (₹)', text);
+    addLabelValue(sum, 'Project', quote.project_name ?? '', text);
+    addLabelValue(sum, 'Enquiry Ref', quote.enquiry_id ?? '', text);
+    addLabelValue(sum, 'Pricing Mode', quote.pricing_mode ?? '', text);
+    addLabelValue(sum, 'Pricing Type', pricingTypeLabel(pricingType), text);
+    if (isDealer) addLabelValue(sum, 'Agent Commission', `${agentCommissionPct}%`, text);
     spacer(sum);
 
-    addSection(sum, ['COMMERCIAL TERMS'], 2);
-    addLabelValue(sum, 'Validity', `${quote.validity_days} days from the date of quotation`);
-    addLabelValue(sum, 'Delivery', formatDeliveryText(quote.delivery_text));
-    addLabelValue(sum, 'Payment – Advance', `${quote.payment_advance_pct}%`);
-    if (Number(quote.payment_approval_pct) > 0) addLabelValue(sum, 'Payment – On Approval', `${quote.payment_approval_pct}%`);
-    addLabelValue(sum, 'Payment – On Despatch', `${quote.payment_despatch_pct}%`);
-    addLabelValue(sum, 'Warranty (Shipment)', `${quote.warranty_shipment_months} months`);
-    addLabelValue(sum, 'Warranty (Installation)', `${quote.warranty_installation_months} months`);
+    addSection(sum, ['COMMERCIAL TERMS'], SUM_SPAN);
+    addLabelValue(sum, 'Validity', `${quote.validity_days} days from the date of quotation`, text);
+    addLabelValue(sum, 'Delivery', formatDeliveryText(quote.delivery_text), text);
+    addLabelValue(sum, 'Payment – Advance', `${quote.payment_advance_pct}%`, text);
+    if (Number(quote.payment_approval_pct) > 0) addLabelValue(sum, 'Payment – On Approval', `${quote.payment_approval_pct}%`, text);
+    addLabelValue(sum, 'Payment – On Despatch', `${quote.payment_despatch_pct}%`, text);
+    addLabelValue(sum, 'Warranty (Shipment)', `${quote.warranty_shipment_months} months`, text);
+    addLabelValue(sum, 'Warranty (Installation)', `${quote.warranty_installation_months} months`, text);
     // Freight is charged only on F.O.R. quotes (it appears in the price
     // summary below); everything else leaves it to the buyer, as on the PDF.
-    if (pricingType !== 'for-site') addLabelValue(sum, 'Freight', 'To be borne by buyer');
-    addLabelValue(sum, 'Insurance', 'To be arranged by buyer');
-    if (quote.notes?.trim()) addLabelValue(sum, 'Special Notes', quote.notes.trim());
+    if (pricingType !== 'for-site') addLabelValue(sum, 'Freight', 'To be borne by buyer', text);
+    addLabelValue(sum, 'Insurance', 'To be arranged by buyer', text);
+    if (quote.notes?.trim()) addLabelValue(sum, 'Special Notes', quote.notes.trim(), text);
     spacer(sum);
 
-    addSection(sum, ['PRICE SUMMARY'], 2);
-    if (showUSD) addLabelValue(sum, 'Exchange Rate', `1 USD = ₹${exRate}`);
+    // Item prices — the same rows as the PDF's item table: one line per valve,
+    // in the quote's currency. Line totals are the stored ones, so they add up
+    // to the Products Subtotal directly below.
+    addSection(sum, ['ITEM PRICES'], SUM_SPAN);
+    addTableHeader(sum, ['ITEM / TAG', 'DESCRIPTION', 'QTY', `UNIT PRICE (${currencyLabel})`, `LINE TOTAL (${currencyLabel})`], 24);
+    productList.forEach((p, idx) => {
+      const r = sum.addRow([
+        `${idx + 1}. ${p.tag_number || '—'}`,
+        p.description || `${p.size} | ${p.rating} | ${p.end_connect_type}`,
+        Number(p.quantity ?? 1),
+        displayAmount(Number(p.unit_price_inr ?? 0)),
+        displayAmount(Number(p.line_total_inr ?? 0)),
+      ]);
+      for (let c = 1; c <= SUM_SPAN; c++) {
+        styleBodyCell(r.getCell(c), {
+          zebra: idx % 2 === 1,
+          bold: c === 1 || c === SUM_SPAN,
+          align: c === 3 ? 'center' : undefined,
+          wrap: c <= 2,
+          numFmt: c >= 4 ? MONEY_FMT : undefined,
+        });
+      }
+    });
+    {
+      const totalQty = productList.reduce((n, p) => n + Number(p.quantity ?? 1), 0);
+      const r = sum.addRow(['Total Qty', null, totalQty, null, displayAmount(subtotalProducts)]);
+      const e = emphasis('subtotal');
+      for (let c = 1; c <= SUM_SPAN; c++) {
+        const cell = r.getCell(c);
+        cell.fill = fill(e.labelFill);
+        cell.font = font({ bold: true });
+        cell.border = BOX;
+        cell.alignment = { vertical: 'middle', horizontal: c === 3 ? 'center' : c >= 4 ? 'right' : 'left', indent: c === 3 ? 0 : 1 };
+      }
+      r.getCell(SUM_SPAN).numFmt = MONEY_FMT;
+    }
+    spacer(sum);
+
+    addSection(sum, ['PRICE SUMMARY'], SUM_SPAN);
+    if (showUSD) addLabelValue(sum, 'Exchange Rate', `1 USD = ₹${exRate}`, text);
     addLabelValue(sum, `Products Subtotal (${currencyLabel})`, displayAmount(subtotalProducts), money);
     if (freight > 0) addLabelValue(sum, `Freight Charges (${currencyLabel})`, displayAmount(freight), money);
     addLabelValue(sum, `Packing Charges (${currencyLabel})`, displayAmount(packing), money);
@@ -206,10 +252,10 @@ export async function GET(
       displayAmount(grandTotal), { ...money, kind: 'grand' });
     spacer(sum);
 
-    addSection(sum, ['CONTACT'], 2);
-    addLabelValue(sum, 'Prepared By', profile?.full_name ?? '');
-    addLabelValue(sum, 'Phone', profile?.phone ?? '');
-    addLabelValue(sum, 'Email', profile?.email ?? '');
+    addSection(sum, ['CONTACT'], SUM_SPAN);
+    addLabelValue(sum, 'Prepared By', profile?.full_name ?? '', text);
+    addLabelValue(sum, 'Phone', profile?.phone ?? '', text);
+    addLabelValue(sum, 'Email', profile?.email ?? '', text);
 
     // ── Sheet 2: Configuration ──
     // One row per valve. The heading row and the #/TAG columns stay frozen
