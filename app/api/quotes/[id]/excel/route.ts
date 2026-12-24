@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { calculateQuoteTotal, convertToUSD } from '@/lib/pricingEngine';
 import { formatDeliveryText, finalTotalLabel, pricingTypeLabel } from '@/lib/quoteHelpers';
+import {
+  XL, BOX, font, fill, emphasis, sheetOptions, styleBodyCell, styleWarning,
+  addTitle, addSubtitle, addSection, addTableHeader, addLabelValue, addNote,
+  type ValueKind,
+} from '@/lib/quoteExcelStyle';
 
 // Cell display formats. Values stay exact — these only control how many
 // decimals Excel shows, the same rule the app and PDF follow.
@@ -13,16 +18,6 @@ const WEIGHT_FMT = '#,##0.000';
 // this tolerance — stored columns are NUMERIC(12,2), so exact arithmetic
 // can differ from them by up to half a paisa.
 const TOLERANCE = 0.01;
-
-function formatNumericCells(ws: XLSX.WorkSheet, cols: number[], fmt: string) {
-  const range = XLSX.utils.decode_range(ws['!ref'] ?? 'A1');
-  for (let r = range.s.r; r <= range.e.r; r++) {
-    for (const c of cols) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c })];
-      if (cell && cell.t === 'n') cell.z = fmt;
-    }
-  }
-}
 
 // Excel rejects sheet names containing : \ / ? * [ ] and caps them at 31
 // characters. Tag numbers are free text (e.g. "FCV/101"), so without this a
@@ -151,76 +146,86 @@ export async function GET(
     const displayAmount = (amountINR: number) => showUSD ? convertToUSD(amountINR, exRate) : amountINR;
     const agentCommissionPct = Number(productList[0]?.commission_pct ?? 0);
 
-    const wb = XLSX.utils.book_new();
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Unicorn Valves';
+    wb.created = new Date();
+
+    const customerLabel = customer.name + (customer.company ? ` (${customer.company})` : '');
+    const spacer = (ws: ExcelJS.Worksheet) => { ws.addRow([]).height = 8; };
 
     // ── Sheet 1: Quote Summary ──
-    const sumData: (string | number | null)[][] = [
-      ['QUOTE SUMMARY'],
-      [],
-      ['Quote Number', quote.quote_number],
-      ['Date', new Date(quote.created_at).toLocaleDateString('en-IN')],
-      ['Customer', customer.name + (customer.company ? ` (${customer.company})` : '')],
-      ['Country', customer.country],
-      ['Currency', isIntl
-        ? (showUSD ? 'USD ($)' : 'USD ($) — exchange rate not recorded on this quote, amounts shown in INR')
-        : 'INR (₹)'],
-      ['Project', quote.project_name ?? ''],
-      ['Enquiry Ref', quote.enquiry_id ?? ''],
-      ['Pricing Mode', quote.pricing_mode ?? ''],
-      ['Pricing Type', pricingTypeLabel(pricingType)],
-      ...(isDealer ? [['Agent Commission', `${agentCommissionPct}%`]] : []),
-      [],
-      ['COMMERCIAL TERMS'],
-      ['Validity', `${quote.validity_days} days from the date of quotation`],
-      ['Delivery', formatDeliveryText(quote.delivery_text)],
-      ['Payment – Advance', `${quote.payment_advance_pct}%`],
-      ...(Number(quote.payment_approval_pct) > 0 ? [['Payment – On Approval', `${quote.payment_approval_pct}%`]] : []),
-      ['Payment – On Despatch', `${quote.payment_despatch_pct}%`],
-      ['Warranty (Shipment)', `${quote.warranty_shipment_months} months`],
-      ['Warranty (Installation)', `${quote.warranty_installation_months} months`],
-      // Freight is charged only on F.O.R. quotes (it appears in the price
-      // summary below); everything else leaves it to the buyer, as on the PDF.
-      ...(pricingType !== 'for-site' ? [['Freight', 'To be borne by buyer']] : []),
-      ['Insurance', 'To be arranged by buyer'],
-      ...(quote.notes?.trim() ? [['Special Notes', quote.notes.trim()]] : []),
-      [],
-      ['PRICE SUMMARY'],
-      ...(showUSD ? [['Exchange Rate', `1 USD = ₹${exRate}`]] : []),
-      [`Products Subtotal (${currencyLabel})`, displayAmount(subtotalProducts)],
-      ...(freight > 0 ? [[`Freight Charges (${currencyLabel})`, displayAmount(freight)]] : []),
-      [`Packing Charges (${currencyLabel})`, displayAmount(packing)],
-      ...customItems.map(item => [`${item.name} (${currencyLabel})`, displayAmount(item.price)]),
-      [`Taxable Amount (${currencyLabel})`, displayAmount(taxable)],
-      ...(!isIntl ? [['GST 18% (INR)', taxAmount]] : []),
-      [`${finalTotalLabel(pricingType, quote.custom_pricing_title_2)} (${currencyLabel})`, displayAmount(grandTotal)],
-      [],
-      ['Prepared By', profile?.full_name ?? ''],
-      ['Phone', profile?.phone ?? ''],
-      ['Email', profile?.email ?? ''],
-    ] as (string | number | null)[][];
+    // Three label/value tables under a title bar: quote details, commercial
+    // terms, and the price summary ending in the highlighted final total.
+    const sum = wb.addWorksheet('Quote Summary', sheetOptions({ tab: XL.navy }));
+    sum.columns = [{ width: 46 }, { width: 56 }];
+    const money = { numFmt: MONEY_FMT };
 
-    const sumSheet = XLSX.utils.aoa_to_sheet(sumData);
-    sumSheet['!cols'] = [{ wch: 48 }, { wch: 60 }];
-    formatNumericCells(sumSheet, [1], MONEY_FMT);
-    XLSX.utils.book_append_sheet(wb, sumSheet, 'Quote Summary');
+    addTitle(sum, 'QUOTE SUMMARY', 2);
+    addSubtitle(sum, `${quote.quote_number}  ·  ${customerLabel}`, 2);
+    spacer(sum);
+
+    addSection(sum, ['QUOTE DETAILS'], 2);
+    addLabelValue(sum, 'Quote Number', quote.quote_number);
+    addLabelValue(sum, 'Date', new Date(quote.created_at).toLocaleDateString('en-IN'));
+    addLabelValue(sum, 'Customer', customerLabel);
+    addLabelValue(sum, 'Country', customer.country);
+    addLabelValue(sum, 'Currency', isIntl
+      ? (showUSD ? 'USD ($)' : 'USD ($) — exchange rate not recorded on this quote, amounts shown in INR')
+      : 'INR (₹)');
+    addLabelValue(sum, 'Project', quote.project_name ?? '');
+    addLabelValue(sum, 'Enquiry Ref', quote.enquiry_id ?? '');
+    addLabelValue(sum, 'Pricing Mode', quote.pricing_mode ?? '');
+    addLabelValue(sum, 'Pricing Type', pricingTypeLabel(pricingType));
+    if (isDealer) addLabelValue(sum, 'Agent Commission', `${agentCommissionPct}%`);
+    spacer(sum);
+
+    addSection(sum, ['COMMERCIAL TERMS'], 2);
+    addLabelValue(sum, 'Validity', `${quote.validity_days} days from the date of quotation`);
+    addLabelValue(sum, 'Delivery', formatDeliveryText(quote.delivery_text));
+    addLabelValue(sum, 'Payment – Advance', `${quote.payment_advance_pct}%`);
+    if (Number(quote.payment_approval_pct) > 0) addLabelValue(sum, 'Payment – On Approval', `${quote.payment_approval_pct}%`);
+    addLabelValue(sum, 'Payment – On Despatch', `${quote.payment_despatch_pct}%`);
+    addLabelValue(sum, 'Warranty (Shipment)', `${quote.warranty_shipment_months} months`);
+    addLabelValue(sum, 'Warranty (Installation)', `${quote.warranty_installation_months} months`);
+    // Freight is charged only on F.O.R. quotes (it appears in the price
+    // summary below); everything else leaves it to the buyer, as on the PDF.
+    if (pricingType !== 'for-site') addLabelValue(sum, 'Freight', 'To be borne by buyer');
+    addLabelValue(sum, 'Insurance', 'To be arranged by buyer');
+    if (quote.notes?.trim()) addLabelValue(sum, 'Special Notes', quote.notes.trim());
+    spacer(sum);
+
+    addSection(sum, ['PRICE SUMMARY'], 2);
+    if (showUSD) addLabelValue(sum, 'Exchange Rate', `1 USD = ₹${exRate}`);
+    addLabelValue(sum, `Products Subtotal (${currencyLabel})`, displayAmount(subtotalProducts), money);
+    if (freight > 0) addLabelValue(sum, `Freight Charges (${currencyLabel})`, displayAmount(freight), money);
+    addLabelValue(sum, `Packing Charges (${currencyLabel})`, displayAmount(packing), money);
+    for (const item of customItems) addLabelValue(sum, `${item.name} (${currencyLabel})`, displayAmount(item.price), money);
+    addLabelValue(sum, `Taxable Amount (${currencyLabel})`, displayAmount(taxable), { ...money, kind: 'subtotal' });
+    if (!isIntl) addLabelValue(sum, 'GST 18% (INR)', taxAmount, money);
+    addLabelValue(sum, `${finalTotalLabel(pricingType, quote.custom_pricing_title_2)} (${currencyLabel})`,
+      displayAmount(grandTotal), { ...money, kind: 'grand' });
+    spacer(sum);
+
+    addSection(sum, ['CONTACT'], 2);
+    addLabelValue(sum, 'Prepared By', profile?.full_name ?? '');
+    addLabelValue(sum, 'Phone', profile?.phone ?? '');
+    addLabelValue(sum, 'Email', profile?.email ?? '');
 
     // ── Sheet 2: Configuration ──
-    const configData: (string | number | null)[][] = [
-      [`VALVE CONFIGURATION — ${quote.quote_number}`],
-      [`Customer: ${customer.name}${customer.company ? ` (${customer.company})` : ''}`],
-      [`Project: ${quote.project_name ?? ''}`],
-      [],
-      ['#', 'TAG', 'QTY', 'SERIES', 'SIZE', 'RATING', 'END CONNECTIONS', 'BODY MATERIAL',
-        'BONNET TYPE', 'TRIM TYPE', 'CAGE QTY', 'SEAL TYPE', 'SEAT MATERIAL', 'PLUG MATERIAL',
-        'STEM MATERIAL', 'CAGE MATERIAL', 'PILOT PLUG', 'ACTUATOR', 'ACTUATOR MODEL', 'HANDWHEEL',
-        'DISCOUNT %', ...(isDealer ? ['COMM %'] : [])],
-    ];
+    // One row per valve. The heading row and the #/TAG columns stay frozen
+    // while scrolling, and every column can be filtered.
+    const configHeaders = ['#', 'TAG', 'QTY', 'SERIES', 'SIZE', 'RATING', 'END CONNECTIONS', 'BODY MATERIAL',
+      'BONNET TYPE', 'TRIM TYPE', 'CAGE QTY', 'SEAL TYPE', 'SEAT MATERIAL', 'PLUG MATERIAL',
+      'STEM MATERIAL', 'CAGE MATERIAL', 'PILOT PLUG', 'ACTUATOR', 'ACTUATOR MODEL', 'HANDWHEEL',
+      'DISCOUNT %', ...(isDealer ? ['COMM %'] : [])];
+    const CENTERED = new Set(['#', 'QTY', 'SIZE', 'RATING', 'CAGE QTY', 'PILOT PLUG', 'DISCOUNT %', 'COMM %']);
+    const configRows: (string | number)[][] = [];
     for (let i = 0; i < productList.length; i++) {
       const p = productList[i];
       const s = seriesMap[p.series_id];
       const act = p.actuator_model_id ? actMap[p.actuator_model_id] : null;
       const hw = p.handwheel_model_id ? hwMap[p.handwheel_model_id] : null;
-      configData.push([
+      configRows.push([
         i + 1, p.tag_number ?? '', p.quantity,
         s ? `${s.series_number} — ${s.series_name}` : '',
         p.size, p.rating, p.end_connect_type,
@@ -240,9 +245,38 @@ export async function GET(
         ...(isDealer ? [Number(p.commission_pct ?? 0)] : []),
       ]);
     }
-    const configSheet = XLSX.utils.aoa_to_sheet(configData);
-    configSheet['!cols'] = Array(isDealer ? 22 : 21).fill({ wch: 18 });
-    XLSX.utils.book_append_sheet(wb, configSheet, 'Configuration');
+
+    const cfgSpan = configHeaders.length;
+    const CFG_HEADER_ROW = 5; // title + 2 context lines + spacer above it
+    const cfg = wb.addWorksheet('Configuration',
+      sheetOptions({ tab: XL.blue, landscape: true, freeze: { rows: CFG_HEADER_ROW, cols: 2 } }));
+    // Each column is as wide as its longest value needs (within sensible
+    // limits); headings wrap onto two lines rather than widen a column.
+    cfg.columns = configHeaders.map((h, c) => {
+      const longestValue = Math.max(0, ...configRows.map(r => String(r[c] ?? '').length));
+      const longestHeadingWord = Math.max(...h.split(' ').map(w => w.length));
+      return { width: Math.min(34, Math.max(7, longestValue + 3, longestHeadingWord + 4)) };
+    });
+    addTitle(cfg, `VALVE CONFIGURATION — ${quote.quote_number}`, cfgSpan);
+    addSubtitle(cfg, `Customer: ${customerLabel}`, cfgSpan);
+    addSubtitle(cfg, `Project: ${quote.project_name ?? ''}`, cfgSpan);
+    spacer(cfg);
+    addTableHeader(cfg, configHeaders, 34);
+    configRows.forEach((values, idx) => {
+      const r = cfg.addRow(values.map(v => (v === '' ? null : v)));
+      for (let c = 1; c <= cfgSpan; c++) {
+        styleBodyCell(r.getCell(c), {
+          zebra: idx % 2 === 1,
+          bold: c <= 2,
+          align: CENTERED.has(configHeaders[c - 1]) ? 'center' : 'left',
+        });
+      }
+    });
+    cfg.autoFilter = {
+      from: { row: CFG_HEADER_ROW, column: 1 },
+      to: { row: CFG_HEADER_ROW + configRows.length, column: cfgSpan },
+    };
+    cfg.pageSetup.printTitlesRow = `${CFG_HEADER_ROW}:${CFG_HEADER_ROW}`;
 
     // ── One sheet per product ──
     const RATES_CHANGED = '⚠ Rates changed since quoting — total is the quoted figure';
@@ -319,13 +353,11 @@ export async function GET(
       const quotedUnitPrice = Number(p.unit_price_inr ?? 0);
       const quotedLineTotal = Number(p.line_total_inr ?? 0);
 
-      const sheetData: (string | number | null)[][] = [
-        [`PRODUCT ${i + 1} — COST BREAKDOWN`],
-        [`Quote: ${quote.quote_number}  |  Customer: ${customer.name}`],
-        [`Series: ${s?.series_number ?? ''} — ${s?.series_name ?? ''}  |  Tag: ${p.tag_number || 'N/A'}  |  Size: ${p.size}  |  Rating: ${p.rating}  |  End: ${p.end_connect_type}`],
-        [],
-        ['COMPONENT', 'MATERIAL', 'WEIGHT (kg)', 'RATE (₹/kg)', 'MATERIAL COST (₹)', 'MACHINING COST (₹)', 'COMPONENT TOTAL (₹)', 'NOTES'],
-      ];
+      // ── Component table ──
+      const COMP_HEADERS = ['COMPONENT', 'MATERIAL', 'WEIGHT (kg)', 'RATE (₹/kg)', 'MATERIAL COST (₹)', 'MACHINING COST (₹)', 'COMPONENT TOTAL (₹)', 'NOTES'];
+      const SPAN = COMP_HEADERS.length;        // the component table is 8 columns wide
+      const CHAIN_SPAN = 7;                    // the pricing chain ends at the totals column (G)
+      const compRows: (string | number)[][] = [];
 
       // One weight-based component row. If today's weight × rate + machining
       // no longer reproduces the stored total, master data changed after the
@@ -343,86 +375,131 @@ export async function GET(
           [note, drifted ? RATES_CHANGED : ''].filter(Boolean).join(' · ')];
       };
 
-      sheetData.push(row('Body', bbMat?.material_name ?? 'N/A', bodyW, bbRate, bodyW != null ? bodyW * bbRate : null, bodyMach, bodyCost));
-      sheetData.push(row('Bonnet', bbMat?.material_name ?? 'N/A', bonnetW, bbRate, bonnetW != null ? bonnetW * bbRate : null, bonnetMach, bonnetCost));
-      sheetData.push(row('Plug', plugMat?.material_name ?? 'N/A', plugW, rateOf(plugMat), plugW != null ? plugW * rateOf(plugMat) : null, plugMach, plugCost));
-      sheetData.push(row('Seat', seatMat?.material_name ?? 'N/A', seatW, rateOf(seatMat), seatW != null ? seatW * rateOf(seatMat) : null, seatMach, seatCost));
-      sheetData.push(row('Stem', stemMat?.material_name ?? 'N/A', stemW, rateOf(stemMat), stemW != null ? stemW * rateOf(stemMat) : null, stemMach, stemCost));
+      compRows.push(row('Body', bbMat?.material_name ?? 'N/A', bodyW, bbRate, bodyW != null ? bodyW * bbRate : null, bodyMach, bodyCost));
+      compRows.push(row('Bonnet', bbMat?.material_name ?? 'N/A', bonnetW, bbRate, bonnetW != null ? bonnetW * bbRate : null, bonnetMach, bonnetCost));
+      compRows.push(row('Plug', plugMat?.material_name ?? 'N/A', plugW, rateOf(plugMat), plugW != null ? plugW * rateOf(plugMat) : null, plugMach, plugCost));
+      compRows.push(row('Seat', seatMat?.material_name ?? 'N/A', seatW, rateOf(seatMat), seatW != null ? seatW * rateOf(seatMat) : null, seatMach, seatCost));
+      compRows.push(row('Stem', stemMat?.material_name ?? 'N/A', stemW, rateOf(stemMat), stemW != null ? stemW * rateOf(stemMat) : null, stemMach, stemCost));
       if (cageMat) {
         const cageRate = rateOf(cageMat);
-        sheetData.push(row(`Cage (×${cageQty})`, cageMat.material_name, cageW != null ? cageW * cageQty : null, cageRate,
+        compRows.push(row(`Cage (×${cageQty})`, cageMat.material_name, cageW != null ? cageW * cageQty : null, cageRate,
           cageW != null ? cageW * cageRate * cageQty : null, cageMach * cageQty, cageCost, `Qty ${cageQty} cage(s)`));
       }
       if (p.seal_ring_type || sealCost > 0) {
-        sheetData.push(fixedRow('Seal Ring', p.seal_ring_type ?? 'N/A', sealPrice, sealCost, 'Fixed price'));
+        compRows.push(fixedRow('Seal Ring', p.seal_ring_type ?? 'N/A', sealPrice, sealCost, 'Fixed price'));
       }
       if (p.has_pilot_plug) {
         const ppRate = rateOf(plugMat);
-        sheetData.push(row('Pilot Plug', plugMat?.material_name ?? 'N/A', pilotW, ppRate, pilotW != null ? pilotW * ppRate : null, 0, pilotCost, 'Plug material rate'));
+        compRows.push(row('Pilot Plug', plugMat?.material_name ?? 'N/A', pilotW, ppRate, pilotW != null ? pilotW * ppRate : null, 0, pilotCost, 'Plug material rate'));
       }
       if (p.has_actuator && actCost > 0) {
-        sheetData.push(fixedRow('Actuator', act ? `${act.type} — ${act.model}` : 'N/A', act ? Number(act.fixed_price) : null, actCost, 'Bought-out'));
+        compRows.push(fixedRow('Actuator', act ? `${act.type} — ${act.model}` : 'N/A', act ? Number(act.fixed_price) : null, actCost, 'Bought-out'));
       }
       if (p.has_handwheel && hwCost > 0) {
-        sheetData.push(fixedRow('Handwheel', hw ? `${hw.type} — ${hw.model}` : 'N/A', hw ? Number(hw.fixed_price) : null, hwCost, 'Bought-out'));
+        compRows.push(fixedRow('Handwheel', hw ? `${hw.type} — ${hw.model}` : 'N/A', hw ? Number(hw.fixed_price) : null, hwCost, 'Bought-out'));
       }
       for (const t of pTesting as { item_name: string; price: number | string }[]) {
-        sheetData.push(['Testing', t.item_name, '—', '—', '—', '—', Number(t.price), 'Fixed price · manufacturing cost']);
+        compRows.push(['Testing', t.item_name, '—', '—', '—', '—', Number(t.price), 'Fixed price · manufacturing cost']);
       }
       for (const t of pTubing as { item_name: string; price: number | string }[]) {
-        sheetData.push(['Tubing / Fitting', t.item_name, '—', '—', '—', '—', Number(t.price), 'Fixed price · manufacturing cost']);
+        compRows.push(['Tubing / Fitting', t.item_name, '—', '—', '—', '—', Number(t.price), 'Fixed price · manufacturing cost']);
       }
       for (const a of pAcc as { item_name: string; unit_price: number | string; quantity: number }[]) {
-        sheetData.push([`Accessory — ${a.item_name}`, `×${a.quantity}`, '—', '—', Number(a.unit_price), '—', Number(a.unit_price) * a.quantity, 'Bought-out']);
+        compRows.push([`Accessory — ${a.item_name}`, `×${a.quantity}`, '—', '—', Number(a.unit_price), '—', Number(a.unit_price) * a.quantity, 'Bought-out']);
       }
 
-      sheetData.push([]);
+      const sheetName = safeSheetName(`P${i + 1}${p.tag_number ? '-' + String(p.tag_number).slice(0, 10) : ''}`);
+      const ws = wb.addWorksheet(sheetName, sheetOptions({ tab: XL.red, landscape: true, onePage: true }));
+      ws.columns = [{ width: 28 }, { width: 24 }, { width: 13 }, { width: 13 }, { width: 18 }, { width: 19 }, { width: 21 }, { width: 46 }];
+
+      addTitle(ws, `PRODUCT ${i + 1} — COST BREAKDOWN`, SPAN);
+      addSubtitle(ws, `Quote: ${quote.quote_number}  |  Customer: ${customer.name}`, SPAN);
+      addSubtitle(ws, `Series: ${s?.series_number ?? ''} — ${s?.series_name ?? ''}  |  Tag: ${p.tag_number || 'N/A'}  |  Size: ${p.size}  |  Rating: ${p.rating}  |  End: ${p.end_connect_type}`, SPAN);
+      spacer(ws);
+
+      addTableHeader(ws, COMP_HEADERS);
+      compRows.forEach((values, idx) => {
+        const r = ws.addRow(values.map(v => (v === '' ? null : v)));
+        for (let c = 1; c <= SPAN; c++) {
+          styleBodyCell(r.getCell(c), {
+            zebra: idx % 2 === 1,
+            bold: c === 1 || c === 7,            // component name and its total
+            wrap: c <= 2 || c === 8,
+            numFmt: c === 3 ? WEIGHT_FMT : MONEY_FMT,
+          });
+        }
+        const note = r.getCell(8);
+        if (typeof note.value === 'string' && note.value.includes('⚠')) styleWarning(note);
+      });
+
+      // ── Pricing chain ──
+      // The label spans columns A–F and the amount sits in G, directly under
+      // the COMPONENT TOTAL column. Three looks tell the steps apart:
+      //   base     — a starting cost
+      //   add      — an amount added (or, for a discount, taken off) by a step
+      //   subtotal — the running total after that step
+      //   grand    — the quoted price
       // Exact values throughout — each step amount is the true difference
       // between two exact running totals, so the column adds up by definition.
-      sheetData.push(['PRICING CHAIN', '', '', '', '', '', '(₹)']);
-      sheetData.push(['Manufacturing Cost (body+bonnet+plug+seat+stem+cage+seal+pilot+testing+tubing+act+hw)', '', '', '', '', '', mfgCost]);
-      sheetData.push([`Mfg Profit (${mfgProfitPct}% margin-on-price)`, '', '', '', '', '', mfgWithProfit - mfgCost]);
-      sheetData.push(['Mfg Cost After Profit', '', '', '', '', '', mfgWithProfit]);
-      sheetData.push(['Bought-out Cost (accessories)', '', '', '', '', '', boCost]);
-      sheetData.push([`BO Profit (${boProfitPct}% margin-on-price)`, '', '', '', '', '', boWithProfit - boCost]);
-      sheetData.push(['Unit Cost (Mfg + BO)', '', '', '', '', '', unitCost]);
-      sheetData.push([`Negotiation Margin (${negMarginPct}%)`, '', '', '', '', '', afterNeg - unitCost]);
-      sheetData.push(['After Negotiation Margin', '', '', '', '', '', afterNeg]);
+      const chain = (label: string, amount: number, kind: 'base' | 'add' | ValueKind) => {
+        const r = ws.addRow([label, null, null, null, null, null, amount]);
+        const e = emphasis(kind === 'base' || kind === 'add' ? 'normal' : kind);
+        const border = { top: e.edge, bottom: e.edge, left: BOX.left, right: BOX.right };
+        const isAdd = kind === 'add';
+        for (let c = 1; c <= CHAIN_SPAN; c++) {
+          const cell = r.getCell(c);
+          if (e.valueFill) cell.fill = fill(e.valueFill);
+          cell.border = border;
+          cell.font = font({ bold: e.bold, italic: isAdd, size: e.size, color: { argb: isAdd ? XL.muted : XL.ink } });
+        }
+        r.getCell(1).alignment = { vertical: 'middle', horizontal: 'left', indent: isAdd ? 3 : 1 };
+        const v = r.getCell(CHAIN_SPAN);
+        v.numFmt = MONEY_FMT;
+        v.alignment = { vertical: 'middle', horizontal: 'right', indent: 1 };
+        ws.mergeCells(r.number, 1, r.number, CHAIN_SPAN - 1);
+        if (kind === 'grand') r.height = 24;
+      };
+
+      spacer(ws);
+      addSection(ws, ['PRICING CHAIN', null, null, null, null, null, '(₹)'], CHAIN_SPAN, CHAIN_SPAN - 1);
+      chain('Manufacturing Cost (body+bonnet+plug+seat+stem+cage+seal+pilot+testing+tubing+act+hw)', mfgCost, 'base');
+      chain(`Mfg Profit (${mfgProfitPct}% margin-on-price)`, mfgWithProfit - mfgCost, 'add');
+      chain('Mfg Cost After Profit', mfgWithProfit, 'subtotal');
+      chain('Bought-out Cost (accessories)', boCost, 'base');
+      chain(`BO Profit (${boProfitPct}% margin-on-price)`, boWithProfit - boCost, 'add');
+      chain('Unit Cost (Mfg + BO)', unitCost, 'subtotal');
+      chain(`Negotiation Margin (${negMarginPct}%)`, afterNeg - unitCost, 'add');
+      chain('After Negotiation Margin', afterNeg, 'subtotal');
       if (commPct > 0) {
-        sheetData.push([`Agent Commission (${commPct}%)`, '', '', '', '', '', afterComm - afterNeg]);
-        sheetData.push(['After Commission', '', '', '', '', '', afterComm]);
+        chain(`Agent Commission (${commPct}%)`, afterComm - afterNeg, 'add');
+        chain('After Commission', afterComm, 'subtotal');
       }
       if (discPct > 0) {
-        sheetData.push([`Discount (${discPct}%)`, '', '', '', '', '', afterDisc - afterComm]);
-        sheetData.push(['After Discount', '', '', '', '', '', afterDisc]);
+        chain(`Discount (${discPct}%)`, afterDisc - afterComm, 'add');
+        chain('After Discount', afterDisc, 'subtotal');
       }
-      sheetData.push([]);
-      sheetData.push([`⭐ UNIT PRICE (INR)`, '', '', '', '', '', quotedUnitPrice]);
-      sheetData.push([`LINE TOTAL (×${qty} qty, INR)`, '', '', '', '', '', quotedLineTotal]);
+
+      // ── Quoted price ──
+      spacer(ws);
+      chain('UNIT PRICE (INR)', quotedUnitPrice, 'grand');
+      chain(`LINE TOTAL (×${qty} qty, INR)`, quotedLineTotal, 'grand');
       if (showUSD) {
-        sheetData.push([`UNIT PRICE (USD @ ₹${exRate})`, '', '', '', '', '', convertToUSD(quotedUnitPrice, exRate)]);
-        sheetData.push([`LINE TOTAL (USD @ ₹${exRate})`, '', '', '', '', '', convertToUSD(quotedLineTotal, exRate)]);
+        chain(`UNIT PRICE (USD @ ₹${exRate})`, convertToUSD(quotedUnitPrice, exRate), 'subtotal');
+        chain(`LINE TOTAL (USD @ ₹${exRate})`, convertToUSD(quotedLineTotal, exRate), 'subtotal');
       }
       // Quotes priced under earlier rates or the old ₹10 rounding rule won't
       // reproduce from the chain above — say so instead of showing two
       // different "unit prices" with no explanation.
       if (Math.abs(recalculatedUnitPrice - quotedUnitPrice) > TOLERANCE) {
-        sheetData.push([]);
-        sheetData.push(['Recalculated unit price (from the chain above)', '', '', '', '', '', recalculatedUnitPrice]);
-        sheetData.push(['Note: this quote was priced under earlier rates or rounding rules. The quoted unit price above is what the customer was offered.']);
+        spacer(ws);
+        chain('Recalculated unit price (from the chain above)', recalculatedUnitPrice, 'base');
+        addNote(ws, 'Note: this quote was priced under earlier rates or rounding rules. The quoted unit price above is what the customer was offered.', CHAIN_SPAN);
       }
-
-      const prodSheet = XLSX.utils.aoa_to_sheet(sheetData);
-      prodSheet['!cols'] = [{ wch: 55 }, { wch: 22 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 20 }, { wch: 48 }];
-      formatNumericCells(prodSheet, [2], WEIGHT_FMT);
-      formatNumericCells(prodSheet, [3, 4, 5, 6], MONEY_FMT);
-      const sheetName = safeSheetName(`P${i + 1}${p.tag_number ? '-' + String(p.tag_number).slice(0, 10) : ''}`);
-      XLSX.utils.book_append_sheet(wb, prodSheet, sheetName);
     }
 
-    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const buffer = await wb.xlsx.writeBuffer();
     const filename = quote.quote_number.replace(/\//g, '-');
-    return new NextResponse(buffer, {
+    return new NextResponse(new Uint8Array(buffer as ArrayBuffer), {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
