@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+import { XL } from '@/lib/quoteExcelStyle';
 
 // ── In-memory Supabase fake ─────────────────────────────────────────────
 // Supports the chain the route uses: from().select().eq().in().order().single(),
@@ -126,7 +128,7 @@ describe('Excel export', () => {
     expect(comp('Body')[7]).toBe('');
     expect(String(comp('Bonnet')[7])).toMatch(/Rates changed since quoting/);
 
-    expect(valueFor(rows, '⭐ UNIT PRICE (INR)', 6)).toBe(5000);
+    expect(valueFor(rows, 'UNIT PRICE (INR)', 6)).toBe(5000);
     expect(valueFor(rows, 'LINE TOTAL (×2 qty, INR)', 6)).toBe(10000);
     expect(valueFor(rows, 'UNIT PRICE (USD @ ₹80)', 6)).toBeCloseTo(62.5, 6);
     expect(rows.some(r => String(r[0]).startsWith('Note: this quote was priced under earlier'))).toBe(true);
@@ -137,5 +139,60 @@ describe('Excel export', () => {
     const unitCell = Object.values(ws).find(c => (c as XLSX.CellObject)?.v === 5000) as XLSX.CellObject;
     expect(unitCell.z).toBe('#,##0.00');
     expect(unitCell.v).toBe(5000);
+  });
+
+  // The values above are read back with SheetJS, which ignores styling.
+  // These read the same file with ExcelJS to check how it looks.
+  describe('presentation', () => {
+    async function exportStyled() {
+      const res = await GET({} as never, { params: Promise.resolve({ id: 'q1' }) });
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(await res.arrayBuffer());
+      return wb;
+    }
+    const fillOf = (cell: ExcelJS.Cell) => (cell.fill as ExcelJS.FillPattern | undefined)?.fgColor?.argb;
+    const rowStarting = (ws: ExcelJS.Worksheet, label: string) => {
+      let found: ExcelJS.Row | undefined;
+      ws.eachRow((row) => { if (!found && String(row.getCell(1).value ?? '').startsWith(label)) found = row; });
+      return found!;
+    };
+
+    it('every sheet has a title bar and hides gridlines', async () => {
+      const wb = await exportStyled();
+      for (const ws of wb.worksheets) {
+        expect(fillOf(ws.getCell('A1')), ws.name).toBe(XL.navy);
+        expect(ws.getCell('A1').font).toMatchObject({ bold: true, color: { argb: XL.white } });
+        expect(ws.views[0].showGridLines, ws.name).toBe(false);
+      }
+    });
+
+    it('summary: section bands, and the final total is the highlighted row', async () => {
+      const sum = (await exportStyled()).getWorksheet('Quote Summary')!;
+      for (const section of ['QUOTE DETAILS', 'COMMERCIAL TERMS', 'PRICE SUMMARY', 'CONTACT']) {
+        expect(fillOf(rowStarting(sum, section).getCell(1)), section).toBe(XL.blue);
+      }
+      const total = rowStarting(sum, 'Total Price incl. Installation');
+      expect(fillOf(total.getCell(2))).toBe(XL.totalFill);
+      expect(total.getCell(2).font.bold).toBe(true);
+      // An ordinary line is not highlighted.
+      expect(fillOf(rowStarting(sum, 'Packing Charges').getCell(2))).toBeUndefined();
+    });
+
+    it('configuration: heading row is styled, frozen and filterable', async () => {
+      const cfg = (await exportStyled()).getWorksheet('Configuration')!;
+      expect(cfg.getCell('A5').value).toBe('#');
+      expect(fillOf(cfg.getCell('A5'))).toBe(XL.blue);
+      expect(cfg.views[0]).toMatchObject({ state: 'frozen', ySplit: 5, xSplit: 2 });
+      expect(cfg.autoFilter).toBeTruthy();
+    });
+
+    it('product sheet: changed-rates warning and quoted price stand out', async () => {
+      const ws = (await exportStyled()).getWorksheet('P1-FCV-101')!;
+      expect(fillOf(rowStarting(ws, 'Bonnet').getCell(8))).toBe(XL.warnFill);   // drifted row
+      expect(fillOf(rowStarting(ws, 'Body').getCell(8))).not.toBe(XL.warnFill); // unchanged row
+      expect(fillOf(rowStarting(ws, 'UNIT PRICE (INR)').getCell(7))).toBe(XL.totalFill);
+      expect(fillOf(rowStarting(ws, 'Mfg Cost After Profit').getCell(7))).toBe(XL.runFill);
+      expect(rowStarting(ws, 'Mfg Profit').getCell(1).font.italic).toBe(true);
+    });
   });
 });

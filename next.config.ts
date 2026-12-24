@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
       { hostname: '*.supabase.co' },
     ],
   },
-  serverExternalPackages: ['@react-pdf/renderer', 'xlsx'],
+  serverExternalPackages: ['@react-pdf/renderer', 'xlsx', 'exceljs'],
 };
 
 export default nextConfig;
