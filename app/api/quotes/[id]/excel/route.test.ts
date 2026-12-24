@@ -111,6 +111,28 @@ describe('Excel export', () => {
     expect(valueFor(rows, 'Total Price incl. Installation (USD)')).toBeCloseTo(40000 / 80, 6);
   });
 
+  it('summary lists each item with its price, in the quote currency, adding up to the subtotal', async () => {
+    const rows = rowsOf(await exportWorkbook(), 'Quote Summary');
+    const header = rows.findIndex(r => r[0] === 'ITEM / TAG');
+    expect(rows[header]).toEqual(['ITEM / TAG', 'DESCRIPTION', 'QTY', 'UNIT PRICE (USD)', 'LINE TOTAL (USD)']);
+    // One product in the fixture: ₹5,000 × 2 at the saved rate of 80.
+    // No stored description, so it falls back to size | rating | end, as the PDF does.
+    expect(rows[header + 1]).toEqual(['1. FCV/101', '2" | 150# | Flanged', 2, 62.5, 125]);
+    expect(rows[header + 2]).toEqual(['Total Qty', '', 2, '', 125]);
+    expect(valueFor(rows, 'Products Subtotal (USD)')).toBe(125);
+    // The item table sits above the price summary it feeds.
+    expect(header).toBeLessThan(rows.findIndex(r => r[0] === 'PRICE SUMMARY'));
+  });
+
+  it('item table follows the stored description and falls back to INR with the rest of the sheet', async () => {
+    (tables.quotes[0] as Row).exchange_rate_snapshot = null;
+    (tables.quote_products[0] as Row).description = 'Globe | 2" | 150# | Flanged';
+    const rows = rowsOf(await exportWorkbook(), 'Quote Summary');
+    const header = rows.findIndex(r => r[0] === 'ITEM / TAG');
+    expect(rows[header].slice(3)).toEqual(['UNIT PRICE (INR)', 'LINE TOTAL (INR)']);
+    expect(rows[header + 1]).toEqual(['1. FCV/101', 'Globe | 2" | 150# | Flanged', 2, 5000, 10000]);
+  });
+
   it('never invents an exchange rate: no saved rate falls back to INR and says so', async () => {
     (tables.quotes[0] as Row).exchange_rate_snapshot = null;
     const rows = rowsOf(await exportWorkbook(), 'Quote Summary');
@@ -168,12 +190,18 @@ describe('Excel export', () => {
 
     it('summary: section bands, and the final total is the highlighted row', async () => {
       const sum = (await exportStyled()).getWorksheet('Quote Summary')!;
-      for (const section of ['QUOTE DETAILS', 'COMMERCIAL TERMS', 'PRICE SUMMARY', 'CONTACT']) {
+      for (const section of ['QUOTE DETAILS', 'COMMERCIAL TERMS', 'ITEM PRICES', 'PRICE SUMMARY', 'CONTACT']) {
         expect(fillOf(rowStarting(sum, section).getCell(1)), section).toBe(XL.blue);
       }
       const total = rowStarting(sum, 'Total Price incl. Installation');
       expect(fillOf(total.getCell(2))).toBe(XL.totalFill);
       expect(total.getCell(2).font.bold).toBe(true);
+      // Amounts stretch across to the last column, under the item table's LINE TOTAL.
+      expect(total.getCell(2).isMerged).toBe(true);
+      expect(total.getCell(5).master.address).toBe(total.getCell(2).address);
+      const itemHeader = rowStarting(sum, 'ITEM / TAG');
+      expect(fillOf(itemHeader.getCell(5))).toBe(XL.blue);
+      expect(sum.getRow(itemHeader.number + 1).getCell(5).numFmt).toBe('#,##0.00');
       // An ordinary line is not highlighted.
       expect(fillOf(rowStarting(sum, 'Packing Charges').getCell(2))).toBeUndefined();
     });
